@@ -361,11 +361,20 @@ impl<'de> Deserialize<'de> for AbsolutePathBuf {
             None if path.is_absolute() => {
                 Self::from_absolute_path(path).map_err(SerdeError::custom)
             }
+            None if is_unix_absolute_path_on_windows(&path) => Ok(Self(path)),
             None => Err(SerdeError::custom(
                 "AbsolutePathBuf deserialized without a base path",
             )),
         })
     }
+}
+
+fn is_unix_absolute_path_on_windows(path: &Path) -> bool {
+    cfg!(windows)
+        && path
+            .as_os_str()
+            .to_str()
+            .is_some_and(|value| value.starts_with('/') && !value.starts_with("//"))
 }
 
 #[cfg(test)]
@@ -387,6 +396,17 @@ mod tests {
         let abs_path_buf =
             AbsolutePathBuf::resolve_path_against_base(absolute_path.clone(), base_path);
         assert_eq!(abs_path_buf.as_path(), absolute_path.as_path());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn deserialize_accepts_unix_absolute_path_without_base_on_windows() {
+        let parsed: AbsolutePathBuf =
+            serde_json::from_str(r#""/root/projects/trading-mcp""#).expect("unix absolute path");
+        assert_eq!(
+            parsed.as_path(),
+            Path::new("/root/projects/trading-mcp")
+        );
     }
 
     #[cfg(unix)]
